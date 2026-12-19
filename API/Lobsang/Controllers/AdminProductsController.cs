@@ -23,9 +23,109 @@ namespace Lobsang.Controllers
     [ApiController]
     [Route("api/admin/products")]
     [RequirePermission("book.manage")]
-    public class AdminProductsController(AppDbContext db, AuditLogger audit) : ControllerBase
+    public class AdminProductsController(AppDbContext db, AuditLogger audit, FileStorageResolver storage) : ControllerBase
     {
         private int InstitutionId => int.Parse(User.FindFirstValue("inst")!);
+
+        /// <summary>上傳（換掉）一個商品的圖片。只收 JPEG／PNG／WebP，先縮到長邊 1600 再存。</summary>
+        [HttpPost("{id:int}/image")]
+        [RequestSizeLimit(12 * 1024 * 1024)]
+        public async Task<IActionResult> UploadImage(int id, IFormFile file, CancellationToken ct = default)
+        {
+            var p = await db.Products.FirstOrDefaultAsync(x => x.Id == id && x.InstitutionId == InstitutionId, ct);
+            if (p is null) return NotFound(new { message = "找不到這個商品" });
+            var err = await SaveImageAsync(p, file, ct);
+            if (err is not null) return BadRequest(new { message = err });
+            await db.SaveChangesAsync(ct);
+            return Ok(ProductQueries.ToAdmin(p));
+        }
+
+        /// <summary>
+        /// 批次上傳圖片：**檔名＝店內碼**（例 2102260103.jpg），一次最多 50 張。
+        /// 對不到店內碼、不是圖片的，略過並回報。
+        /// </summary>
+        [HttpPost("images")]
+        [RequestSizeLimit(60 * 1024 * 1024)]
+        public async Task<IActionResult> UploadImages(List<IFormFile> files, CancellationToken ct = default)
+        {
+            if (files is null || files.Count == 0) return BadRequest(new { message = "請選擇圖片" });
+            if (files.Count > 50) return BadRequest(new { message = "一次最多 50 張" });
+            var skus = files.Select(f => Path.GetFileNameWithoutExtension(f.FileName).Trim()).ToList();
+            var products = await db.Products.Where(x => x.InstitutionId == InstitutionId && skus.Contains(x.Sku))
+                .ToDictionaryAsync(x => x.Sku, ct);
+            int saved = 0;
+            var errors = new List<object>();
+            for (var i = 0; i < files.Count; i++)
+            {
+                if (!products.TryGetValue(skus[i], out var p)) { errors.Add(new { file = files[i].FileName, message = "找不到這個店內碼" }); continue; }
+                var err = await SaveImageAsync(p, files[i], ct);
+                if (err is not null) errors.Add(new { file = files[i].FileName, message = err });
+                else saved++;
+            }
+            await db.SaveChangesAsync(ct);
+            return Ok(new { saved, errors });
+        }
+
+        /// <summary>拿掉商品圖片（檔案只軟刪除，跟其他附件一樣不真的刪實體）</summary>
+        [HttpDelete("{id:int}/image")]
+        public async Task<IActionResult> RemoveImage(int id, CancellationToken ct = default)
+        {
+            var p = await db.Products.FirstOrDefaultAsync(x => x.Id == id && x.InstitutionId == InstitutionId, ct);
+            if (p is null) return NotFound(new { message = "找不到這個商品" });
+            if (p.ImageFileId is int old)
+            {
+                var f = await db.StoredFiles.FirstOrDefaultAsync(x => x.Id == old && x.InstitutionId == InstitutionId, ct);
+                if (f is not null) f.DeletedAt = DateTime.UtcNow.AddHours(8);
+                audit.Log("product.image.remove", "product", p.Id, new { fileId = old }, null);
+                p.ImageFileId = null;
+                await db.SaveChangesAsync(ct);
+            }
+            return Ok(ProductQueries.ToAdmin(p));
+        }
+
+        static readonly HashSet<string> ImageTypes = ["image/jpeg", "image/png", "image/webp"];
+
+        /// <summary>存一張商品圖片並掛到商品上（不 SaveChanges，呼叫端存）。回 null＝成功，否則是錯誤訊息</summary>
+        private async Task<string?> SaveImageAsync(Product p, IFormFile? file, CancellationToken ct)
+        {
+            if (file is null || file.Length == 0) return "請選擇圖片";
+            if (file.Length > 10 * 1024 * 1024) return "圖片超過 10 MB";
+            await using var buffer = new MemoryStream();
+            await file.CopyToAsync(buffer, ct);
+            buffer.Position = 0;
+            var probe = FileTypeValidator.Inspect(buffer, FileCategory.System, file.FileName);
+            if (!probe.Ok || !ImageTypes.Contains(probe.ContentType)) return "只能上傳 JPG、PNG、WebP 圖片";
+            if (ImageShrinker.TryShrink(buffer.ToArray(), probe.ContentType) is { } shrunk)
+            {
+                buffer.SetLength(0);
+                buffer.Write(shrunk.Bytes);
+                probe = probe with { ContentType = "image/jpeg", Extension = ".jpg" };
+            }
+            buffer.Position = 0;
+            var sha = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(buffer, ct)).ToLowerInvariant();
+            buffer.Position = 0;
+
+            var store = await storage.ForAsync(InstitutionId, ct);
+            var key = ObjectKeys.Build(InstitutionId, FileCategory.System, probe.Extension, DateTime.UtcNow.AddHours(8));
+            await store.SaveAsync(key, buffer, probe.ContentType, ct);
+            var rec = new StoredFile
+            {
+                InstitutionId = InstitutionId, Category = FileCategory.System, ObjectKey = key, Backend = store.Backend,
+                OriginalName = Cut(Path.GetFileName(file.FileName), 200) ?? "image", ContentType = probe.ContentType,
+                SizeBytes = buffer.Length, Sha256 = sha, OwnerType = "product", OwnerId = p.Id,
+            };
+            db.StoredFiles.Add(rec);
+            if (p.ImageFileId is int old)
+            {
+                var f = await db.StoredFiles.FirstOrDefaultAsync(x => x.Id == old && x.InstitutionId == InstitutionId, ct);
+                if (f is not null) f.DeletedAt = DateTime.UtcNow.AddHours(8);
+            }
+            // ⚠ 先存檔案紀錄拿到 id，才能掛到商品上
+            await db.SaveChangesAsync(ct);
+            audit.Log("product.image.upload", "product", p.Id, new { fileId = p.ImageFileId }, new { fileId = rec.Id, rec.OriginalName, rec.SizeBytes });
+            p.ImageFileId = rec.Id;
+            return null;
+        }
 
         [HttpGet]
         public async Task<IActionResult> List([FromQuery] string? q, [FromQuery] string? sub, [FromQuery] string? listed,
@@ -175,7 +275,11 @@ namespace Lobsang.Controllers
             salePrice = p.SalePrice, stock = p.Stock, isListed = p.IsListed, updatedAt = p.UpdatedAt,
             info = p.DataJson is "{}" or "" ? null : BookQueries.ParseInfo(p.DataJson),
             relatedIds = ParseRelated(p.RelatedJson),
+            image = ImageUrl(p),
         };
+
+        /// <summary>商品圖片的網址（前台、後台共用，不用登入就能看）；沒有圖片回 null</summary>
+        public static string? ImageUrl(Product p) => p.ImageFileId is int id ? $"/api/public/products/images/{id}" : null;
 
         /// <summary>相關推薦的商品 id（壞掉的 JSON 當沒有）</summary>
         public static List<int> ParseRelated(string? json)

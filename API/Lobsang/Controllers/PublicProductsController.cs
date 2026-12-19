@@ -46,7 +46,8 @@ namespace Lobsang.Controllers
             var relMap = relRows.ToDictionary(p => p.Id, p => new
             {
                 sku = p.Sku, name = p.Name, salePrice = p.SalePrice,
-                cover = p.DataJson is "{}" or "" ? null : BookQueries.ParseInfo(p.DataJson)?.Covers.FirstOrDefault(),
+                cover = ProductQueries.ImageUrl(p)
+                        ?? (p.DataJson is "{}" or "" ? null : BookQueries.ParseInfo(p.DataJson)?.Covers.FirstOrDefault()),
             });
             return Ok(new
             {
@@ -58,11 +59,34 @@ namespace Lobsang.Controllers
                     return new
                     {
                         sku = p.Sku, name = p.Name, code = p.Code, midCategory = p.MidCategory, subCategory = p.SubCategory,
-                        salePrice = p.SalePrice, stock = p.Stock, authors = p.Authors, info,
+                        salePrice = p.SalePrice, stock = p.Stock, authors = p.Authors, info, image = ProductQueries.ImageUrl(p),
                         related = ProductQueries.ParseRelated(p.RelatedJson).Where(relMap.ContainsKey).Select(id => relMap[id]).ToList(),
                     };
                 }),
             });
+        }
+
+        /// <summary>
+        /// 商品圖片（不用登入）。⚠ 只放行「目前被某個商品當圖片」的檔案 ——
+        /// stored_files 裡還有表單附件、人事文件，不能讓人改 id 就撈到。
+        /// 不限上架：後台也用這支看圖；圖片本身不是敏感資料（業主 2026-12-19 決定商品圖片公開）。
+        /// </summary>
+        [HttpGet("images/{id:int}")]
+        public async Task<IActionResult> Image(int id, CancellationToken ct = default)
+        {
+            if (!await db.Products.AsNoTracking().AnyAsync(p => p.ImageFileId == id, ct)) return NotFound();
+            var f = await db.StoredFiles.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.OwnerType == "product", ct);
+            if (f is null || !f.ContentType.StartsWith("image/")) return NotFound();
+            var store = f.Backend == Lobsang.Models.StorageBackend.Gcs
+                ? HttpContext.RequestServices.GetService<Lobsang.Services.GcsFileStorage>() as Lobsang.Services.IFileStorage
+                : HttpContext.RequestServices.GetRequiredService<Lobsang.Services.LocalFileStorage>();
+            if (store is null) return StatusCode(503);
+            Stream content;
+            try { content = await store.OpenAsync(f.ObjectKey, ct); }
+            catch { return NotFound(); }
+            // 換圖會換成新的 id ⇒ 同一個網址內容不會變，可以放心讓瀏覽器快取
+            Response.Headers.CacheControl = "public, max-age=2592000, immutable";
+            return File(content, f.ContentType);
         }
     }
 }

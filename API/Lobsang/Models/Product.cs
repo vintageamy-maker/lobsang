@@ -57,6 +57,13 @@ namespace Lobsang.Models
         [MaxLength(2000)]
         public string RelatedJson { get; set; } = "[]";
 
+        /// <summary>
+        /// 商品圖片（2026-12-19 業主：非書商品沒有查書封面，圖片下載後存在我們主機）。指向 stored_files.id。
+        /// ⭐ 跟查書資料（DataJson 的 covers）分開存：重新查書不會蓋掉它；有圖片時排在封面第一張。
+        /// ⭐ 前台不用登入就要看得到 ⇒ 走 GET /api/public/products/images/{id}，只放行「被某個商品當圖片」的檔案。
+        /// </summary>
+        public int? ImageFileId { get; set; }
+
         public DateTime CreatedAt { get; set; }
         public DateTime UpdatedAt { get; set; }
         public int? CreatedBy { get; set; }

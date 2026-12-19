@@ -86,6 +86,8 @@ export interface ProductItem {
   stock: number
   authors?: string | null
   info?: BookInfo | null
+  /** 商品圖片網址（後台上傳的，2026-12-19；排在查書封面前面） */
+  image?: string | null
   /** 相關推薦（後台挑的，只有上架中的；2026-11-19） */
   related?: RelatedItem[]
 }

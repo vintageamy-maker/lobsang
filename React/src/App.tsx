@@ -108,7 +108,7 @@ function ProductSearch({ initial }: { initial: string }) {
                   <div className="catalog-item">
                     {/* 書封（2026-11-08 業主要求）：還沒查書補資料的顯示灰色底；點一下也能看詳細內容 */}
                     <button type="button" className="catalog-cover" onClick={() => setOpen(p)} aria-label={`看「${p.name}」的詳細內容`}>
-                      <Cover covers={p.info?.covers ?? []} small />
+                      <Cover covers={[...(p.image ? [p.image] : []), ...(p.info?.covers ?? [])]} small />
                     </button>
                     <div className="catalog-text">
                       <strong>{p.name}</strong>
@@ -156,9 +156,12 @@ function ProductModal({ item, onClose, onOpenSku }: { item: ProductItem; onClose
   const boxRef = useRef<HTMLDivElement>(null)
   useEffect(() => { boxRef.current?.focus({ preventScroll: true }); boxRef.current?.parentElement?.scrollTo?.({ top: 0 }) }, [item])
 
+  const base = item.info ?? { kind: 'book', code: item.code, authors: [], categories: [], covers: [], sources: [] }
   const info: BookInfo = {
-    ...(item.info ?? { kind: 'book', code: item.code, authors: [], categories: [], covers: [], sources: [] }),
+    ...base,
     title: item.name,
+    // 後台上傳的商品圖片排第一張
+    covers: [...(item.image ? [item.image] : []), ...base.covers],
   }
   return (
     <div className="modal-backdrop" onClick={onClose}>

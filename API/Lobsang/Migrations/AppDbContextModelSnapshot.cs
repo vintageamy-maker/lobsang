@@ -929,6 +929,10 @@ namespace Lobsang.Migrations
                         .HasColumnType("longtext")
                         .HasColumnName("data_json");
 
+                    b.Property<int?>("ImageFileId")
+                        .HasColumnType("int")
+                        .HasColumnName("image_file_id");
+
                     b.Property<int>("InstitutionId")
                         .HasColumnType("int")
                         .HasColumnName("institution_id");

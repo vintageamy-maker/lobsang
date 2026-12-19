@@ -29,7 +29,11 @@ interface Product {
   isListed: boolean           // 上架（前台只查得到上架的）
   info: BookInfo | null       // 查書補到的資料
   relatedIds: number[]        // 相關推薦（其他商品的 id，照填的順序；2026-11-19）
+  image: string | null        // 商品圖片網址（自己上傳的，2026-12-19；排在查書封面前面）
 }
+
+/** 封面：自己上傳的商品圖片排第一，再來查書補到的封面 */
+const coversOf = (p: Product) => [...(p.image ? [p.image] : []), ...(p.info?.covers ?? [])]
 
 // ---------- 匯入 ----------
 
@@ -300,7 +304,51 @@ export default function Products() {
   }
 
   const money = (n: number | null) => (n == null ? '' : `NT$${n.toLocaleString()}`)
-  const coverCell = (p: Product) => <a onClick={() => setViewingId(p.id)}><Cover covers={p.info?.covers ?? []} width={36} fixed /></a>
+  const coverCell = (p: Product) => <a onClick={() => setViewingId(p.id)}><Cover covers={coversOf(p)} width={36} fixed /></a>
+
+  // ---------- 商品圖片（2026-12-19）----------
+  const [imgBusy, setImgBusy] = useState(false)
+  const uploadImage = async (p: Product, file: File) => {
+    setImgBusy(true)
+    try {
+      const fd = new FormData(); fd.append('file', file)
+      replace(await api.upload<Product>(`/api/admin/products/${p.id}/image`, fd))
+      message.success('已更新商品圖片')
+    } catch (e) { message.error(e instanceof ApiError ? e.message : '上傳失敗') } finally { setImgBusy(false) }
+    return false
+  }
+  const removeImage = async (p: Product) => {
+    try { replace(await api.del<Product>(`/api/admin/products/${p.id}/image`)); message.success('已移除商品圖片') }
+    catch (e) { message.error(e instanceof ApiError ? e.message : '移除失敗') }
+  }
+  // 批次：檔名＝店內碼（例 2102260103.jpg），每次送 20 張
+  const batchFiles = useRef<File[]>([])
+  const batchTimer = useRef<number | null>(null)
+  const [batchBusy, setBatchBusy] = useState<string | null>(null)
+  const pickImages = (file: File) => {
+    batchFiles.current.push(file)
+    // antd 一次選多個檔會逐一呼叫；等這一批都進來再一起送
+    if (batchTimer.current) window.clearTimeout(batchTimer.current)
+    batchTimer.current = window.setTimeout(runBatch, 300)
+    return false
+  }
+  const runBatch = async () => {
+    const files = batchFiles.current; batchFiles.current = []
+    let saved = 0
+    const errors: string[] = []
+    for (let i = 0; i < files.length; i += 20) {
+      setBatchBusy(`${Math.min(i + 20, files.length)}/${files.length}`)
+      const fd = new FormData(); files.slice(i, i + 20).forEach(f => fd.append('files', f))
+      try {
+        const r = await api.upload<{ saved: number; errors: { file: string; message: string }[] }>('/api/admin/products/images', fd)
+        saved += r.saved; errors.push(...r.errors.map(e => `${e.file}：${e.message}`))
+      } catch (e) { errors.push(e instanceof ApiError ? e.message : '上傳失敗') }
+    }
+    setBatchBusy(null)
+    load()
+    if (errors.length) Modal.warning({ title: `已上傳 ${saved} 張，${errors.length} 張沒上傳`, content: <div style={{ maxHeight: 300, overflowY: 'auto' }}>{errors.map(t => <div key={t}>・{t}</div>)}</div> })
+    else message.success(`已上傳 ${saved} 張商品圖片`)
+  }
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
@@ -308,6 +356,11 @@ export default function Products() {
         <Space wrap>
           <Upload accept=".xlsx,.csv" showUploadList={false} beforeUpload={pickFile}>
             <Button icon={<UploadOutlined />}>匯入 Excel</Button>
+          </Upload>
+          <Upload accept=".jpg,.jpeg,.png,.webp" multiple showUploadList={false} beforeUpload={pickImages}>
+            <Button icon={<UploadOutlined />} loading={!!batchBusy} title="檔名要是店內碼，例如 2102260103.jpg，可一次選很多張">
+              {batchBusy ? `上傳圖片 ${batchBusy}` : '批次上傳圖片'}
+            </Button>
           </Upload>
           <Button icon={<CloudDownloadOutlined />} disabled={!items.length}
             onClick={async () => downloadBlob(await buildSheet(shown), `商品_${new Date().toISOString().slice(0, 10)}.xlsx`)}>
@@ -387,6 +440,10 @@ export default function Products() {
             {viewing.code && <Button icon={<SearchOutlined />} loading={autoFilling === viewing.id} onClick={async () => {
               message.info(await fillOne(viewing) ? '已更新書籍資料' : '查不到這個條碼的資料')
             }}>重新查書</Button>}
+            <Upload accept=".jpg,.jpeg,.png,.webp" showUploadList={false} beforeUpload={f => uploadImage(viewing, f)}>
+              <Button icon={<UploadOutlined />} loading={imgBusy}>{viewing.image ? '換商品圖片' : '上傳商品圖片'}</Button>
+            </Upload>
+            {viewing.image && <Button danger onClick={() => removeImage(viewing)}>移除圖片</Button>}
             <Button icon={<EditOutlined />} onClick={() => { openEdit(viewing); setViewingId(null) }}>編輯</Button>
             <Button type="primary" onClick={() => setViewingId(null)}>關閉</Button>
           </Space>
@@ -471,7 +528,7 @@ function ProductDetail({ p, loading, narrow, related, onOpen }: {
           message={p.code ? '查不到這個條碼的書籍資料，可以按下方「重新查書」再試一次。' : '這個商品沒有條碼，查不到書籍資料。'} />
       )}
       <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-        <Cover covers={info?.covers ?? []} width={narrow ? 140 : 180} />
+        <Cover covers={coversOf(p)} width={narrow ? 140 : 180} />
         <div style={{ flex: 1, minWidth: 260 }}>
           <Typography.Title level={4} style={{ marginTop: 0, marginBottom: 4 }}>{p.name}</Typography.Title>
           {info?.subtitle && <Typography.Text type="secondary">{info.subtitle}</Typography.Text>}
@@ -500,7 +557,7 @@ function ProductDetail({ p, loading, narrow, related, onOpen }: {
           <Space size={[12, 12]} wrap>
             {related.map(r => (
               <a key={r.id} onClick={() => onOpen(r.id)} style={{ display: 'flex', gap: 8, alignItems: 'center', width: 240 }}>
-                <Cover covers={r.info?.covers ?? []} width={40} fixed />
+                <Cover covers={coversOf(r)} width={40} fixed />
                 <span style={{ lineHeight: 1.4 }}>
                   <span>{r.name}</span>
                   <br /><Typography.Text type="secondary" style={{ fontSize: 12 }}>{r.sku}{r.isListed ? '' : '・下架'}</Typography.Text>
