@@ -244,26 +244,28 @@ export default function Seats() {
               const hit = byTable.get(t.id)
               const st = hit ? (hit.main ? stateOf(hit.s, now) : { state: 'linked' as State, mins: 0 }) : { state: 'free' as State, mins: 0 }
               const c = COLORS[st.state]
+              // ⭐ 2026-12-19 業主：文字要整齊 ⇒ 每格固定 4 行、從上往下排（桌號／狀態＋分鐘同一行／方案／人數），
+              //   每行固定高度、不斷行（太長用「…」），空的行也佔位，桌號才會在同一條線上
+              const line = (h: number, size: number, bold = false): React.CSSProperties => ({
+                height: h, lineHeight: `${h}px`, fontSize: size, fontWeight: bold ? 700 : 400,
+                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', width: '100%',
+              })
+              const label = !hit ? '空桌' : !hit.main ? `併 ${hit.s.tableNo} 號` : st.state === 'over' ? '超時' : st.state === 'open' ? '已坐' : '剩'
               return (
-                <button key={t.id} type="button" onClick={() => setPicked(t)}
+                <button key={t.id} type="button" onClick={() => setPicked(t)} title={t.note ?? undefined}
                   style={{
-                    background: c.bg, border: `2px solid ${c.border}`, borderRadius: 10, padding: '6px 4px', minHeight: 84,
-                    cursor: 'pointer', textAlign: 'center', color: c.text, display: 'flex', flexDirection: 'column', justifyContent: 'center',
+                    background: c.bg, border: `2px solid ${c.border}`, borderRadius: 10, padding: '6px 4px',
+                    cursor: 'pointer', textAlign: 'center', color: c.text, display: 'flex', flexDirection: 'column', alignItems: 'center',
                   }}>
-                  <div style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.1 }}>{t.no}</div>
-                  {t.note && <div style={{ fontSize: 11, opacity: 0.8 }}>{t.note}</div>}
-                  {!hit && <div style={{ fontSize: 13, marginTop: 4 }}>空桌</div>}
-                  {hit && !hit.main && <div style={{ fontSize: 13, marginTop: 4 }}>併 {hit.s.tableNo} 號</div>}
-                  {hit?.main && (
-                    <>
-                      <div style={{ fontSize: 16, fontWeight: 700, marginTop: 4 }}>
-                        {st.state === 'over' ? `超時 ${st.mins} 分` : st.state === 'open' ? `已坐 ${st.mins} 分` : `剩 ${st.mins} 分`}
-                      </div>
-                      <div style={{ fontSize: 11 }}>
-                        {hit.s.planName}{hit.s.guests ? `・${hit.s.guests} 人` : ''}
-                      </div>
-                    </>
-                  )}
+                  <div style={line(26, 22, true)}>{t.no}</div>
+                  {/* 業主：「已坐 21 分」要在同一行（剩、超時也一樣） */}
+                  <div style={{ ...line(22, 13), letterSpacing: -0.3 }}>
+                    {hit?.main
+                      ? <>{label} <b style={{ fontSize: 16 }}>{st.mins}</b> 分</>
+                      : label}
+                  </div>
+                  <div style={line(15, 11)}>{hit?.main ? hit.s.planName : (t.note ?? '')}</div>
+                  <div style={line(15, 11)}>{hit?.main && hit.s.guests ? `${hit.s.guests} 人` : ''}</div>
                 </button>
               )
             })}
