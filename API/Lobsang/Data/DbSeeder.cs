@@ -42,6 +42,11 @@ namespace Lobsang.Data
             ("book.manage",       "書單維護",     "書籍"),
             // 2026-11-08：採購單的核准／退回。業主決定先只給系統管理員（系統管理員自動擁有所有權限）
             ("purchase.approve",  "採購審核",     "書籍"),
+            // 2026-12-19 桌位控管：店員入座／結束用 table.manage；桌子、方案的設定用 table.config（業主：只給管理員）
+            ("table.manage",      "桌位控管",     "桌位"),
+            ("table.config",      "桌位設定",     "桌位"),
+            // 2026-12-19 桌位儀表板（業主：只給管理員）
+            ("table.dashboard",   "桌位儀表板",   "桌位"),
         ];
 
         /// <param name="seedDemoUsers">
@@ -106,6 +111,52 @@ namespace Lobsang.Data
             await RenameDefaultMenuAsync(db, "/books", "書單", "採購候選");
             await EnsureMenuAsync(db, bookDir, "商品清單", "/products", "shop", 2, "book.manage");
             await RenameDefaultMenuAsync(db, "/products", "商品", "商品清單");   // 2026-11-08 業主：選單「商品」改叫「商品清單」
+            // 2026-12-19 桌位控管（店員手機用）
+            var seatDir = await EnsureMenuDirAsync(db, "桌位", "table", 5);
+            await EnsureMenuAsync(db, seatDir, "桌位總覽", "/seats", "clock", 1, "table.manage");
+            await EnsureMenuAsync(db, seatDir, "桌位設定", "/seat-settings", "setting", 2, "table.config");
+            // 業主：桌子 1～20 號；方案 入場 1 小時、入場 4 小時、藏書家會員（不限時）。只種一次，之後在「桌位設定」改
+            if (!await db.SeedMarkers.AnyAsync(m => m.InstitutionId == inst && m.Key == "seats:init"))
+            {
+                if (!await db.SeatTables.AnyAsync(t => t.InstitutionId == inst))
+                    db.SeatTables.AddRange(Enumerable.Range(1, 20).Select(n => new SeatTable { InstitutionId = inst, No = n }));
+                if (!await db.SeatPlans.AnyAsync(p => p.InstitutionId == inst))
+                    db.SeatPlans.AddRange(
+                        new SeatPlan { InstitutionId = inst, Name = "入場 1 小時", Minutes = 60, SortOrder = 1 },
+                        new SeatPlan { InstitutionId = inst, Name = "入場 4 小時", Minutes = 240, SortOrder = 2 },
+                        new SeatPlan { InstitutionId = inst, Name = "藏書家會員", Minutes = null, SortOrder = 3 });
+                db.SeedMarkers.Add(new SeedMarker { InstitutionId = inst, Key = "seats:init", CreatedAt = DateTime.UtcNow });
+                await db.SaveChangesAsync();
+            }
+            await EnsureMenuAsync(db, seatDir, "桌位儀表板", "/seat-dashboard", "bar-chart", 3, "table.dashboard");
+            // 業主：營業 09:30～17:30、星期一公休、國定假日也休。公休日只種一次，之後在「桌位設定」自己加減
+            if (!await db.SeedMarkers.AnyAsync(m => m.InstitutionId == inst && m.Key == "seats:hours"))
+            {
+                if (!await db.SeatSettings.AnyAsync(s => s.InstitutionId == inst))
+                    db.SeatSettings.Add(new SeatSetting { InstitutionId = inst, OpenMinute = 570, CloseMinute = 1050, ClosedWeekdays = "1" });
+                // ⚠ 2027 依人事總處 116 年辦公日曆表（2026-05-21 公布）；端午、中秋、教師節、小年夜是照農曆／放假規則推的，請業主核對
+                (string d, string n)[] days =
+                [
+                    ("2026-12-25", "行憲紀念日"),
+                    ("2027-01-01", "開國紀念日"),
+                    ("2027-02-04", "小年夜"), ("2027-02-05", "除夕"), ("2027-02-06", "春節"), ("2027-02-07", "春節"),
+                    ("2027-02-08", "春節"), ("2027-02-09", "春節補假"), ("2027-02-10", "春節補假"),
+                    ("2027-02-28", "和平紀念日"), ("2027-03-01", "和平紀念日補假"),
+                    ("2027-04-04", "兒童節"), ("2027-04-05", "清明節"), ("2027-04-06", "兒童節補假"),
+                    ("2027-04-30", "勞動節補假"), ("2027-05-01", "勞動節"),
+                    ("2027-06-09", "端午節"), ("2027-09-15", "中秋節"), ("2027-09-28", "教師節"),
+                    ("2027-10-10", "國慶日"), ("2027-10-11", "國慶日補假"), ("2027-10-25", "臺灣光復節"),
+                    ("2027-12-24", "行憲紀念日補假"), ("2027-12-25", "行憲紀念日"), ("2027-12-31", "開國紀念日補假"),
+                ];
+                var have = await db.SeatHolidays.Where(h => h.InstitutionId == inst).Select(h => h.Date).ToListAsync();
+                foreach (var (d, n) in days)
+                {
+                    var date = DateOnly.Parse(d);
+                    if (!have.Contains(date)) db.SeatHolidays.Add(new SeatHoliday { InstitutionId = inst, Date = date, Name = n });
+                }
+                db.SeedMarkers.Add(new SeedMarker { InstitutionId = inst, Key = "seats:hours", CreatedAt = DateTime.UtcNow });
+                await db.SaveChangesAsync();
+            }
             await EnsureMenuAsync(db, orgDir, "組織編制", "/org-units", "apartment", 1, "org.manage");
             await EnsureMenuAsync(db, orgDir, "代理設定", "/delegations", "solution", 2, "delegation.manage");
             await EnsureMenuAsync(db, orgDir, "簽核流程", "/approval-flows", "branches", 3, "approval.config");

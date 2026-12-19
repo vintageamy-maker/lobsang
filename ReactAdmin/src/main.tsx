@@ -19,6 +19,9 @@ import Menus from './pages/Menus'
 import Records from './pages/Records'
 import Books from './pages/Books'
 import Products from './pages/Products'
+import Seats from './pages/Seats'
+import SeatSettings from './pages/SeatSettings'
+import SeatDashboard from './pages/SeatDashboard'
 import OrgUnits from './pages/OrgUnits'
 import Delegations from './pages/Delegations'
 import ApprovalFlows from './pages/ApprovalFlows'
@@ -84,6 +87,10 @@ createRoot(document.getElementById('root')!).render(
             <Route path="books" element={<Books />} />
             {/* 商品（示意版 mock，2026-11-08）：選單由 DbSeeder 建立（書籍 → 商品） */}
             <Route path="products" element={<Products />} />
+            {/* 桌位控管（2026-12-19）：店員手機用；選單由 DbSeeder 建立（桌位 → 桌位總覽／桌位設定） */}
+            <Route path="seats" element={<Seats />} />
+            <Route path="seat-settings" element={<SeatSettings />} />
+            <Route path="seat-dashboard" element={<SeatDashboard />} />
             <Route path="audit-logs" element={<AuditLogs />} />
             <Route path="error-logs" element={<ErrorLogs />} />
             <Route path="my/step-up-password" element={<MyStepUpPassword />} />

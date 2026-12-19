@@ -40,6 +40,12 @@ namespace Lobsang.Data
         public DbSet<Product> Products => Set<Product>();
         public DbSet<PurchaseOrder> PurchaseOrders => Set<PurchaseOrder>();
         public DbSet<PurchaseOrderItem> PurchaseOrderItems => Set<PurchaseOrderItem>();
+        // 桌位控管（2026-12-19）
+        public DbSet<SeatTable> SeatTables => Set<SeatTable>();
+        public DbSet<SeatPlan> SeatPlans => Set<SeatPlan>();
+        public DbSet<SeatSession> SeatSessions => Set<SeatSession>();
+        public DbSet<SeatSetting> SeatSettings => Set<SeatSetting>();
+        public DbSet<SeatHoliday> SeatHolidays => Set<SeatHoliday>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -63,6 +69,29 @@ namespace Lobsang.Data
                 e.HasIndex(p => p.Code);
                 e.HasIndex(p => p.Name);
                 e.Property(p => p.DataJson).HasColumnType("longtext");
+            });
+
+            modelBuilder.Entity<SeatTable>(e =>
+            {
+                e.ToTable("seat_tables");
+                e.HasIndex(t => new { t.InstitutionId, t.No }).IsUnique();
+            });
+            modelBuilder.Entity<SeatPlan>(e => e.ToTable("seat_plans"));
+            modelBuilder.Entity<SeatSetting>(e =>
+            {
+                e.ToTable("seat_settings");
+                e.HasIndex(s => s.InstitutionId).IsUnique();
+            });
+            modelBuilder.Entity<SeatHoliday>(e =>
+            {
+                e.ToTable("seat_holidays");
+                e.HasIndex(h => new { h.InstitutionId, h.Date }).IsUnique();
+            });
+            modelBuilder.Entity<SeatSession>(e =>
+            {
+                e.ToTable("seat_sessions");
+                e.HasIndex(s => new { s.InstitutionId, s.EndAt });
+                e.HasIndex(s => new { s.InstitutionId, s.StartAt });
             });
 
             modelBuilder.Entity<PurchaseOrder>(e =>
