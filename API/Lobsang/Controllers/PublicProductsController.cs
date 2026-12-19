@@ -33,7 +33,8 @@ namespace Lobsang.Controllers
             {
                 var c = code.Replace(" ", "").Replace("-", "");
                 // UPC-A 掃到 12 碼、資料存 13 碼（前面補 0）的情況也要對得到
-                query = query.Where(p => p.Code == c || p.Code == "0" + c);
+                // ⭐ 2026-12-19 業主：ZDPOS 印的店內碼貼紙（Code 128）也要掃得到 ⇒ 店內碼也比對
+                query = query.Where(p => p.Code == c || p.Code == "0" + c || p.Sku == c);
             }
             else query = ProductQueries.Filter(query, q);
 

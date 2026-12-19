@@ -33,6 +33,13 @@ function pick(values: string[]): string | null {
   return ok.find(v => /^97[89]/.test(v)) ?? ok[0] ?? null
 }
 
+/**
+ * 要認的條碼種類。
+ * ⭐ 2026-12-19 業主：ZDPOS 印的店內碼貼紙（格式「3525_128」，例 1104260030）要掃得到 ⇒ 加 Code 128。
+ *    Code 128 有檢查碼，不會讀出錯的號碼；Code 39 沒有檢查碼、容易讀錯，刻意不加。
+ */
+const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'] as const
+
 function errorText(e: unknown): string {
   const name = e instanceof DOMException ? e.name : ''
   if (name === 'NotAllowedError' || name === 'SecurityError')
@@ -123,7 +130,7 @@ export function BarcodeScanner({ onDetect, onClose, continuous = false, children
 
     ;(async () => {
       try {
-        const detector = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] })
+        const detector = new BarcodeDetector({ formats: [...FORMATS] })
         stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
           audio: false,
@@ -203,7 +210,7 @@ export function BarcodeScanner({ onDetect, onClose, continuous = false, children
       <div style={S.top}>
         {err ?? (!ready ? '正在開啟相機…'
           : continuous ? '連續掃描：框變綠就是掃到了，直接換下一本' : '把條碼放進框內，對準後會自動查詢')}
-        {!err && ready && <div style={S.sub}>日本書請掃上面 978 開頭那條</div>}
+        {!err && ready && <div style={S.sub}>店內碼貼紙也可以掃；日本書請掃上面 978 開頭那條</div>}
       </div>
       <div style={S.bottom}>
         {children}
