@@ -320,15 +320,11 @@ export default function Seats() {
               {session.dueAt && (
                 <div>
                   <div style={{ marginBottom: 6 }}>延長</div>
+                  {/* 2026-12-23 業主：拿掉 ＋30、－30，只留 ＋60 */}
                   <Space wrap>
-                    {[30, 60].map(m => (
-                      <Button key={m} size="large" loading={busy}
-                        onClick={() => run(() => api.post(`/api/admin/seats/sessions/${session.id}/extend`, { minutes: m }), `已延長 ${m} 分`, false)}>
-                        ＋{m} 分
-                      </Button>
-                    ))}
-                    <Button loading={busy} onClick={() => run(() => api.post(`/api/admin/seats/sessions/${session.id}/extend`, { minutes: -30 }), '已減 30 分', false)}>
-                      －30 分
+                    <Button size="large" loading={busy}
+                      onClick={() => run(() => api.post(`/api/admin/seats/sessions/${session.id}/extend`, { minutes: 60 }), '已延長 60 分', false)}>
+                      ＋60 分
                     </Button>
                   </Space>
                 </div>
